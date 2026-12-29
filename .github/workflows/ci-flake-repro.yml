@@ -1,9 +1,14 @@
 name: CI flake repro
+run-name: Reproduce ${{ inputs.filter }} at ${{ inputs.revision }}
 # Repeats one test file (or the desktop smoke) on a hosted OS with CI retries
 # off. A flake fix links a green run of this workflow as its evidence.
 on:
   workflow_dispatch:
     inputs:
+      revision:
+        description: Full commit SHA to check out for this validation
+        type: string
+        required: true
       os:
         description: Hosted runner where the test flaked
         type: choice
@@ -30,11 +35,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-flake-repro-${{ github.ref }}-${{ inputs.os }}-${{ inputs.suite }}-${{ inputs.filter }}
+  group: ci-flake-repro-${{ inputs.revision }}-${{ inputs.os }}-${{ inputs.suite }}-${{ inputs.filter }}
   cancel-in-progress: false
 jobs:
   repeat:
-    runs-on: ${{ inputs.os }}
+    # Playwright 1.58.2 cannot install Chromium on Ubuntu 26.04.
+    runs-on: ${{ inputs.suite == 'web-browser' && inputs.os == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.os }}
     timeout-minutes: 90
     defaults:
       run:
@@ -51,6 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.revision }}
       - uses: ./.github/actions/setup
       - name: Set diagnostic paths
         run: |
