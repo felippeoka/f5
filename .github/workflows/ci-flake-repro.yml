@@ -39,8 +39,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   repeat:
-    # Playwright 1.58.2 cannot install Chromium on Ubuntu 26.04.
-    runs-on: ${{ inputs.suite == 'web-browser' && inputs.os == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.os }}
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 90
     defaults:
       run:
@@ -63,7 +62,7 @@ jobs:
         run: |
           printf 'F5_CI_ARTIFACT_DIR=%s/ci-artifacts/repro\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install Chromium
-        if: inputs.suite == 'web-browser'
+        if: inputs.suite == 'web-browser' && runner.os != 'Linux'
         run: |
           bun run --cwd apps/web test:browser:install
       - name: Configure Electron sandbox
@@ -91,7 +90,22 @@ jobs:
             # Mirror CI: Windows integration runs one worker, with CI's timeout.
             server-integration) command=(env F5_CI_SUITE_ID=server-integration bun run --cwd apps/server test:file "$FILTER" --testTimeout=60000) ;;
             server-git) command=(bun run --cwd apps/server test:file "$FILTER" --sequence.concurrent --maxConcurrency=4) ;;
-            web-browser) command=(bun run --cwd apps/web test:browser "$FILTER") ;;
+            web-browser)
+              # Use the same pinned Chromium and Linux libraries as CI's browser jobs.
+              if [[ "$RUNNER_OS" == Linux ]]; then
+                command=(docker run --rm --init --shm-size=1gb
+                  --user "$(id -u):$(id -g)"
+                  --mount "type=bind,source=$GITHUB_WORKSPACE,target=$GITHUB_WORKSPACE"
+                  --mount "type=bind,source=$RUNNER_TEMP,target=$RUNNER_TEMP"
+                  --mount "type=bind,source=$(command -v node),target=/usr/local/bin/node,readonly"
+                  --workdir "$GITHUB_WORKSPACE/apps/web"
+                  --env F5_CI_TEST_RETRY --env F5_CI_ARTIFACT_DIR --env CI=true
+                  mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+                  node node_modules/vitest/vitest.mjs run --config vitest.browser.config.ts "$FILTER")
+              else
+                command=(bun run --cwd apps/web test:browser "$FILTER")
+              fi
+              ;;
             # Any other package's Vitest suite: apps/desktop, apps/web unit tests,
             # packages/* and scripts. The filter names the package by its path.
             workspace)
